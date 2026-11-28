@@ -49,3 +49,26 @@ def test_coco_conversion_and_grouped_split(tmp_path: Path) -> None:
     split = split_dataset(converted / "images", tmp_path / "dataset", validation_fraction=0.5, seed=42)
     assert split == {"train": 1, "val": 1}
     assert set((tmp_path / "dataset" / "images" / "train").iterdir()) | set((tmp_path / "dataset" / "images" / "val").iterdir())
+
+
+def test_coco_conversion_rejects_basename_collisions(tmp_path: Path) -> None:
+    images = tmp_path / "images"
+    (images / "a").mkdir(parents=True)
+    (images / "b").mkdir(parents=True)
+    (images / "a" / "same.jpg").write_bytes(b"a")
+    (images / "b" / "same.jpg").write_bytes(b"b")
+    annotations = images / "_annotations.coco.json"
+    annotations.write_text(json.dumps({
+        "categories": [{"id": 1, "name": "weed"}],
+        "images": [
+            {"id": 1, "file_name": "a/same.jpg", "width": 10, "height": 10},
+            {"id": 2, "file_name": "b/same.jpg", "width": 10, "height": 10},
+        ],
+        "annotations": [],
+    }), encoding="utf-8")
+    try:
+        coco_to_yolo(annotations, images, tmp_path / "converted")
+    except ValueError as exc:
+        assert "basename" in str(exc)
+    else:
+        raise AssertionError("basename collision must be rejected")
