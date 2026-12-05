@@ -136,11 +136,19 @@ def coco_to_yolo(annotation_path: Path, images_dir: Path, output_dir: Path) -> d
         )
 
     copied_images = 0
+    destinations: dict[Path, Path] = {}
     for image_id, image in sorted(image_by_id.items(), key=lambda pair: str(pair[1]["file_name"])):
         source = _safe_source(images_dir, image["file_name"])
         if not source.is_file() or source.suffix.lower() not in IMAGE_SUFFIXES:
             raise FileNotFoundError(f"COCO image is missing or unsupported: {source}")
         destination = image_output / source.name
+        previous = destinations.get(destination)
+        if previous is not None and previous != source:
+            raise ValueError(
+                "COCO conversion would overwrite two different images with the same "
+                f"basename {source.name!r}: {previous} and {source}"
+            )
+        destinations[destination] = source
         shutil.copy2(source, destination)
         (label_output / f"{source.stem}.txt").write_text(
             "\n".join(boxes_by_image[image_id]) + ("\n" if boxes_by_image[image_id] else ""),
