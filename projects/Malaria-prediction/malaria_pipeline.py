@@ -234,8 +234,13 @@ def set_global_seed(seed: int) -> None:
         pass
 
 
-def build_model(image_size: tuple[int, int] = (64, 64)) -> Any:
-    """Build the binary CNN using current TensorFlow/Keras layer signatures."""
+def build_model(
+    image_size: tuple[int, int] = (224, 224),
+    *,
+    backbone: str = "mobilenetv2",
+    pretrained: bool = True,
+) -> Any:
+    """Build a binary transfer-learning model with a regularized classification head."""
 
     try:
         import tensorflow as tf
@@ -245,18 +250,32 @@ def build_model(image_size: tuple[int, int] = (64, 64)) -> Any:
         ) from exc
 
     height, width = _validate_image_size(image_size)
-    model = tf.keras.Sequential(
-        [
-            tf.keras.Input(shape=(height, width, 3)),
-            tf.keras.layers.Conv2D(64, (3, 3), activation="relu"),
-            tf.keras.layers.MaxPooling2D(pool_size=(2, 2)),
-            tf.keras.layers.Conv2D(64, (3, 3), activation="relu"),
-            tf.keras.layers.MaxPooling2D(pool_size=(2, 2)),
-            tf.keras.layers.Flatten(),
-            tf.keras.layers.Dense(128, activation="relu"),
-            tf.keras.layers.Dense(1, activation="sigmoid"),
-        ]
+    if min(height, width) < 96:
+        raise ValueError("Transfer-learning image_size must be at least 96x96")
+    if backbone.lower() != "mobilenetv2":
+        raise ValueError("Unsupported backbone; currently supported: mobilenetv2")
+    weights = "imagenet" if pretrained else None
+    base = tf.keras.applications.MobileNetV2(
+        include_top=False,
+        weights=weights,
+        input_shape=(height, width, 3),
     )
+    base.trainable = False
+    inputs = tf.keras.Input(shape=(height, width, 3))
+    augmented = tf.keras.Sequential(
+        [
+            tf.keras.layers.RandomFlip("horizontal"),
+            tf.keras.layers.RandomRotation(0.08),
+            tf.keras.layers.RandomZoom(0.12),
+            tf.keras.layers.RandomContrast(0.10),
+        ],
+        name="augmentation",
+    )(inputs)
+    features = base(augmented, training=False)
+    pooled = tf.keras.layers.GlobalAveragePooling2D()(features)
+    pooled = tf.keras.layers.Dropout(0.30)(pooled)
+    outputs = tf.keras.layers.Dense(1, activation="sigmoid")(pooled)
+    model = tf.keras.Model(inputs, outputs, name="malaria_mobilenetv2")
     model.compile(
         optimizer="adam",
         loss="binary_crossentropy",
@@ -296,14 +315,17 @@ def create_generators(
             "TensorFlow is required for image generators; install requirements.txt first."
         ) from exc
 
+    preprocess = "mobilenetv2"
+    if preprocess == "mobilenetv2":
+        from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
     augmentation = ImageDataGenerator(
-        rescale=1.0 / 255.0,
+        preprocessing_function=preprocess_input,
         shear_range=0.2,
         zoom_range=0.2,
         horizontal_flip=True,
         validation_split=validation_fraction,
     )
-    evaluation = ImageDataGenerator(rescale=1.0 / 255.0, validation_split=validation_fraction)
+    evaluation = ImageDataGenerator(preprocessing_function=preprocess_input, validation_split=validation_fraction)
     common = {
         "target_size": image_size,
         "batch_size": batch_size,
@@ -316,7 +338,7 @@ def create_generators(
     validation = evaluation.flow_from_directory(
         paths.train, subset="validation", seed=seed, shuffle=False, **common
     )
-    test = ImageDataGenerator(rescale=1.0 / 255.0).flow_from_directory(
+    test = ImageDataGenerator(preprocessing_function=preprocess_input).flow_from_directory(
         paths.test,
         target_size=image_size,
         batch_size=batch_size,
@@ -409,13 +431,18 @@ def run_experiment(
     epochs: int = 10,
     batch_size: int = 32,
     validation_fraction: float = 0.2,
-    image_size: tuple[int, int] = (64, 64),
+    image_size: tuple[int, int] = (224, 224),
     seed: int = 42,
+    backbone: str = "mobilenetv2",
+    pretrained: bool = True,
+    fine_tune_epochs: int = 5,
 ) -> dict[str, Any]:
     """Train on training_set, select on its validation subset, and evaluate once on testing_set."""
 
     if epochs < 1:
         raise ValueError("epochs must be positive")
+    if fine_tune_epochs < 0:
+        raise ValueError("fine_tune_epochs must be non-negative")
     paths = resolve_dataset_dir(data_dir)
     validate_dataset_integrity(paths)
     set_global_seed(seed)
@@ -426,7 +453,7 @@ def run_experiment(
         validation_fraction=validation_fraction,
         seed=seed,
     )
-    model = build_model(image_size)
+    model = build_model(image_size, backbone=backbone, pretrained=pretrained)
     try:
         import tensorflow as tf
     except ImportError as exc:  # pragma: no cover - dependency error path
@@ -434,9 +461,62 @@ def run_experiment(
             "TensorFlow is required for training; install requirements.txt first."
         ) from exc
     early_stop = tf.keras.callbacks.EarlyStopping(
-        monitor="val_loss", patience=2, restore_best_weights=True
+        monitor="val_loss", patience=5, restore_best_weights=True
     )
-    history = model.fit(train, epochs=epochs, validation_data=validation, callbacks=[early_stop])
+    checkpoint = tf.keras.callbacks.ModelCheckpoint(
+        "malaria_best.keras", monitor="val_loss", save_best_only=True
+    )
+    reduce_lr = tf.keras.callbacks.ReduceLROnPlateau(
+        monitor="val_loss", factor=0.25, patience=2, min_lr=1e-6
+    )
+    import numpy as np
+
+    class_counts = np.bincount(train.classes, minlength=2)
+    class_weight = {
+        index: float(train.samples / (2 * count))
+        for index, count in enumerate(class_counts)
+        if count > 0
+    }
+    history = model.fit(
+        train,
+        epochs=epochs,
+        validation_data=validation,
+        callbacks=[early_stop, checkpoint, reduce_lr],
+        class_weight=class_weight,
+    )
+    if fine_tune_epochs:
+        base = model.get_layer("mobilenetv2_1.00_224")
+        base.trainable = True
+        for layer in base.layers[:-30]:
+            layer.trainable = False
+        model.compile(
+            optimizer=tf.keras.optimizers.Adam(learning_rate=1e-5),
+            loss="binary_crossentropy",
+            metrics=[
+                tf.keras.metrics.BinaryAccuracy(name="accuracy"),
+                tf.keras.metrics.Precision(name="precision"),
+                tf.keras.metrics.Recall(name="recall"),
+                tf.keras.metrics.AUC(name="auc"),
+            ],
+        )
+        fine_tune_callbacks = [
+            tf.keras.callbacks.EarlyStopping(
+                monitor="val_loss", patience=3, restore_best_weights=True
+            ),
+            tf.keras.callbacks.ModelCheckpoint(
+                "malaria_best_finetuned.keras", monitor="val_loss", save_best_only=True
+            ),
+            tf.keras.callbacks.ReduceLROnPlateau(
+                monitor="val_loss", factor=0.25, patience=1, min_lr=1e-7
+            ),
+        ]
+        model.fit(
+            train,
+            epochs=fine_tune_epochs,
+            validation_data=validation,
+            callbacks=fine_tune_callbacks,
+            class_weight=class_weight,
+        )
     test_results = model.evaluate(test, verbose=0, return_dict=True)
     test.reset()
     probabilities = model.predict(test, verbose=0).reshape(-1)
@@ -463,6 +543,9 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--epochs", type=int, default=10)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--validation-fraction", type=float, default=0.2)
+    parser.add_argument("--image-size", type=int, default=224)
+    parser.add_argument("--fine-tune-epochs", type=int, default=5)
+    parser.add_argument("--no-pretrained", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--output", type=Path, help="Optional JSON output path for measured results."
@@ -478,7 +561,10 @@ def main() -> int:
             epochs=args.epochs,
             batch_size=args.batch_size,
             validation_fraction=args.validation_fraction,
+            image_size=(args.image_size, args.image_size),
             seed=args.seed,
+            pretrained=not args.no_pretrained,
+            fine_tune_epochs=args.fine_tune_epochs,
         )
     except (FileNotFoundError, ImportError, RuntimeError, ValueError) as exc:
         print(f"error: {exc}")
