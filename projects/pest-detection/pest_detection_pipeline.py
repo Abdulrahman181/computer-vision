@@ -298,3 +298,52 @@ def training_seed(seed: int) -> None:
 
     os.environ["PYTHONHASHSEED"] = str(seed)
     random.seed(seed)
+
+
+def training_config(output_dir: Path | str, dataset_yaml: Path | str, *, seed: int = 42) -> dict[str, Any]:
+    """Return a strong, reproducible Ultralytics recipe for a real training run.
+
+    Defaults favor transfer learning and generalization over a quick demo. Every
+    expensive/data-dependent choice remains overridable through environment
+    variables so the same pipeline can be tuned against a real validation set.
+    """
+
+    def positive_int(name: str, default: int) -> int:
+        value = int(os.environ.get(name, str(default)))
+        if value <= 0:
+            raise ValueError(f"{name} must be positive")
+        return value
+
+    return {
+        "data": str(Path(dataset_yaml).expanduser().resolve()),
+        "model": os.environ.get("PEST_BASE_MODEL", "yolov8m.pt"),
+        "epochs": positive_int("PEST_EPOCHS", 250),
+        "imgsz": positive_int("PEST_IMAGE_SIZE", 832),
+        "batch": int(os.environ.get("PEST_BATCH", "-1")),
+        "seed": seed,
+        "deterministic": True,
+        "optimizer": os.environ.get("PEST_OPTIMIZER", "AdamW"),
+        "lr0": float(os.environ.get("PEST_LR0", "0.001")),
+        "lrf": float(os.environ.get("PEST_LRF", "0.01")),
+        "weight_decay": float(os.environ.get("PEST_WEIGHT_DECAY", "0.0005")),
+        "warmup_epochs": float(os.environ.get("PEST_WARMUP_EPOCHS", "3.0")),
+        "cos_lr": True,
+        "patience": positive_int("PEST_PATIENCE", 50),
+        "close_mosaic": positive_int("PEST_CLOSE_MOSAIC", 15),
+        "mosaic": float(os.environ.get("PEST_MOSAIC", "1.0")),
+        "mixup": float(os.environ.get("PEST_MIXUP", "0.10")),
+        "hsv_h": 0.015,
+        "hsv_s": 0.70,
+        "hsv_v": 0.40,
+        "degrees": 5.0,
+        "translate": 0.10,
+        "scale": 0.50,
+        "fliplr": 0.50,
+        "amp": True,
+        "cache": os.environ.get("PEST_CACHE", "disk"),
+        "workers": positive_int("PEST_WORKERS", 4),
+        "project": str(Path(output_dir).expanduser().resolve() / "runs"),
+        "name": "yolov8m_pest_optimized",
+        "exist_ok": True,
+        "plots": True,
+    }

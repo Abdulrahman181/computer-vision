@@ -8,6 +8,7 @@ from pest_detection_pipeline import (
     convert_coco_to_yolo,
     load_coco,
     split_dataset,
+    training_config,
     validate_dataset_inputs,
 )
 
@@ -78,6 +79,15 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(train_first, sorted(p.name for p in (output / "images" / "train").iterdir()))
             self.assertEqual(val_first, sorted(p.name for p in (output / "images" / "val").iterdir()))
             self.assertEqual(set(train_first) & set(val_first), set())
+
+    def test_training_config_is_strong_and_reproducible(self) -> None:
+        config = training_config("runs", "dataset.yaml", seed=7)
+        self.assertEqual(config["model"], "yolov8m.pt")
+        self.assertEqual(config["imgsz"], 832)
+        self.assertEqual(config["optimizer"], "AdamW")
+        self.assertTrue(config["cos_lr"])
+        self.assertTrue(config["amp"])
+        self.assertEqual(config["seed"], 7)
 
 
 if __name__ == "__main__":
