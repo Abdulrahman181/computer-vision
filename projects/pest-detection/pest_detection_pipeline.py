@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import random
 import shutil
@@ -89,7 +90,7 @@ def validate_dataset_inputs(coco_json: Path | str, image_dir: Path | str) -> dic
             raise DataUnavailableError("Every COCO image must contain id, file_name, numeric width, and height")
         if image_id in image_ids:
             raise DataUnavailableError(f"Duplicate COCO image id: {image_id}")
-        if width <= 0 or height <= 0:
+        if not math.isfinite(float(width)) or not math.isfinite(float(height)) or width <= 0 or height <= 0:
             raise DataUnavailableError(f"Image {name!r} has non-positive dimensions")
         relative = _safe_relative_name(name)
         if relative in image_names:
@@ -117,6 +118,8 @@ def validate_dataset_inputs(coco_json: Path | str, image_dir: Path | str) -> dic
         bbox = annotation.get("bbox")
         if not isinstance(bbox, list) or len(bbox) != 4 or not all(isinstance(value, (int, float)) for value in bbox):
             raise DataUnavailableError("Every annotation bbox must contain four numeric values")
+        if not all(math.isfinite(float(value)) for value in bbox):
+            raise DataUnavailableError(f"Annotation bbox contains a non-finite value: {bbox!r}")
         if bbox[2] <= 0 or bbox[3] <= 0:
             raise DataUnavailableError(f"Annotation has non-positive bbox: {bbox!r}")
         width, height = image_dimensions[annotation["image_id"]]
@@ -168,6 +171,17 @@ def convert_coco_to_yolo(
 
     category_index = {category["id"]: index for index, category in enumerate(payload["categories"])}
     image_by_id = {image["id"]: image for image in payload["images"]}
+    label_names: dict[Path, str] = {}
+    for image in payload["images"]:
+        relative = _safe_relative_name(image["file_name"])
+        label_name = relative.with_suffix(".txt")
+        previous = label_names.get(label_name)
+        if previous is not None and previous != image["file_name"]:
+            raise DataUnavailableError(
+                "COCO file names collide after label conversion: "
+                f"{previous!r} and {image['file_name']!r} both map to {label_name!s}"
+            )
+        label_names[label_name] = image["file_name"]
     annotations: dict[Any, list[dict[str, Any]]] = defaultdict(list)
     for annotation in payload["annotations"]:
         annotations[annotation["image_id"]].append(annotation)

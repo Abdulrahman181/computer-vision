@@ -55,7 +55,7 @@ def training_config(output_dir: Path, dataset_yaml: Path, *, seed: int = 42) -> 
         "epochs": positive_int("WEED_EPOCHS", 250),
         "imgsz": positive_int("WEED_IMAGE_SIZE", 832),
         "batch": int(os.environ.get("WEED_BATCH_SIZE", "-1")),
-        "name": "weed_detection_optimized",
+        "name": os.environ.get("WEED_RUN_NAME", "weed_detection_optimized"),
         "project": str(output_dir.expanduser().resolve() / "runs"),
         "seed": seed,
         "deterministic": True,
@@ -185,10 +185,18 @@ def coco_to_yolo(annotation_path: Path, images_dir: Path, output_dir: Path) -> d
         )
 
     copied_images = 0
+    output_names: dict[str, str] = {}
     for image_id, image in sorted(image_by_id.items(), key=lambda pair: str(pair[1]["file_name"])):
         source = _safe_source(images_dir, image["file_name"])
         if not source.is_file() or source.suffix.lower() not in IMAGE_SUFFIXES:
             raise FileNotFoundError(f"COCO image is missing or unsupported: {source}")
+        previous = output_names.get(source.name)
+        if previous is not None and previous != image["file_name"]:
+            raise ValueError(
+                "COCO file names collide after output flattening: "
+                f"{previous!r} and {image['file_name']!r} both map to {source.name!r}"
+            )
+        output_names[source.name] = image["file_name"]
         destination = image_output / source.name
         shutil.copy2(source, destination)
         (label_output / f"{source.stem}.txt").write_text(

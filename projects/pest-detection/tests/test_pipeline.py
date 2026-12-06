@@ -60,6 +60,26 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(DataUnavailableError, "Unsafe image file_name"):
                 validate_dataset_inputs(coco_path, image_dir)
 
+    def test_non_finite_bbox_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            coco_path, image_dir = self.make_dataset(Path(directory))
+            payload = json.loads(coco_path.read_text(encoding="utf-8"))
+            payload["annotations"][0]["bbox"][0] = float("nan")
+            coco_path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(DataUnavailableError, "non-finite"):
+                validate_dataset_inputs(coco_path, image_dir)
+
+    def test_label_stem_collision_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coco_path, image_dir = self.make_dataset(root)
+            (image_dir / "a.png").write_bytes(b"image-a-png")
+            payload = json.loads(coco_path.read_text(encoding="utf-8"))
+            payload["images"].append({"id": 3, "file_name": "a.png", "width": 100, "height": 80})
+            coco_path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(DataUnavailableError, "collide"):
+                convert_coco_to_yolo(coco_path, image_dir, root / "yolo")
+
     def test_split_is_reproducible_and_non_leaky_for_exact_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
