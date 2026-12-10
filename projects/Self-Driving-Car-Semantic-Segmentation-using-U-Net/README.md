@@ -67,6 +67,8 @@ The notebook writes model and demo artifacts under `ARTIFACT_DIR` (default: `art
 export ARTIFACT_DIR=/absolute/path/to/output-directory
 ```
 
+The dependency-light `segmentation_utils.py` module also exposes validated confusion-matrix metrics: pixel accuracy, mean IoU, mean Dice, per-class IoU/Dice, and the raw confusion matrix. Reporting per-class values prevents dominant background pixels from hiding failures on rare road users or vehicles.
+
 A missing dataset is a hard error with the expected path. A missing model is a hard error in the app. Do not create placeholder data or metrics to bypass either check.
 
 ## Streamlit inference
