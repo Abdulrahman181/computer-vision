@@ -102,7 +102,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_training_config_is_strong_and_reproducible(self) -> None:
         config = training_config("runs", "dataset.yaml", seed=7)
-        self.assertEqual(config["model"], "yolov8m.pt")
+        self.assertEqual(config["model"], "yolo11m.pt")
         self.assertEqual(config["imgsz"], 832)
         self.assertEqual(config["optimizer"], "AdamW")
         self.assertTrue(config["cos_lr"])

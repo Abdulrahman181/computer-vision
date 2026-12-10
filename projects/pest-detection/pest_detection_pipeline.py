@@ -330,7 +330,7 @@ def training_config(output_dir: Path | str, dataset_yaml: Path | str, *, seed: i
 
     return {
         "data": str(Path(dataset_yaml).expanduser().resolve()),
-        "model": os.environ.get("PEST_BASE_MODEL", "yolov8m.pt"),
+        "model": os.environ.get("PEST_BASE_MODEL", "yolo11m.pt"),
         "epochs": positive_int("PEST_EPOCHS", 250),
         "imgsz": positive_int("PEST_IMAGE_SIZE", 832),
         "batch": int(os.environ.get("PEST_BATCH", "-1")),
@@ -357,7 +357,7 @@ def training_config(output_dir: Path | str, dataset_yaml: Path | str, *, seed: i
         "cache": os.environ.get("PEST_CACHE", "disk"),
         "workers": positive_int("PEST_WORKERS", 4),
         "project": str(Path(output_dir).expanduser().resolve() / "runs"),
-        "name": "yolov8m_pest_optimized",
+        "name": "yolo11m_pest_optimized",
         "exist_ok": True,
         "plots": True,
     }

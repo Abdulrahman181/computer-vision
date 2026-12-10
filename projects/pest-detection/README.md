@@ -57,7 +57,7 @@ The notebook uses an explicit seed and deterministic data preparation. It does n
 
 ### High-performance training profile
 
-The default training profile now uses `yolov8m.pt` transfer learning, 832px inputs, automatic batch sizing, AdamW, cosine learning-rate decay, warmup, late mosaic shutdown, moderate mixup, HSV/geometric augmentation, AMP, checkpoint patience, and plotted training history. It is designed as a strong starting point rather than a fabricated guarantee: the best profile must still be selected against a real, untouched test set.
+The default training profile now uses `yolo11m.pt` transfer learning, 832px inputs, automatic batch sizing, AdamW, cosine learning-rate decay, warmup, late mosaic shutdown, moderate mixup, HSV/geometric augmentation, AMP, checkpoint patience, and plotted training history. It is designed as a strong starting point rather than a fabricated guarantee: the best profile must still be selected against a real, untouched test set.
 
 The profile is fully configurable without editing the notebook. Useful overrides include `PEST_BASE_MODEL`, `PEST_IMAGE_SIZE`, `PEST_EPOCHS`, `PEST_BATCH`, `PEST_LR0`, `PEST_MIXUP`, `PEST_CACHE`, and `PEST_WORKERS`. For a real run, start with:
 

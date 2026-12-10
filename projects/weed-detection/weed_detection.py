@@ -51,11 +51,11 @@ def training_config(output_dir: Path, dataset_yaml: Path, *, seed: int = 42) -> 
 
     return {
         "data": str(dataset_yaml.expanduser().resolve()),
-        "model": os.environ.get("WEED_MODEL_WEIGHTS", "yolov8m.pt"),
+        "model": os.environ.get("WEED_MODEL_WEIGHTS", "yolo11m.pt"),
         "epochs": positive_int("WEED_EPOCHS", 250),
         "imgsz": positive_int("WEED_IMAGE_SIZE", 832),
         "batch": int(os.environ.get("WEED_BATCH_SIZE", "-1")),
-        "name": os.environ.get("WEED_RUN_NAME", "weed_detection_optimized"),
+        "name": os.environ.get("WEED_RUN_NAME", "yolo11m_weed_detection_optimized"),
         "project": str(output_dir.expanduser().resolve() / "runs"),
         "seed": seed,
         "deterministic": True,

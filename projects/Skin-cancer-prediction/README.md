@@ -4,7 +4,7 @@
 
 ## الحالة الحالية
 
-تمت مراجعة `skincancer.ipynb` وإصلاح مسارات التشغيل، تقسيم البيانات، قابلية إعادة الإنتاج، المقاييس، والتحقق من المدخلات. النموذج الآن يستخدم MobileNetV2 transfer learning مع preprocessing الصحيح، class weighting، augmentation، أفضل checkpoint، early stopping، وReduceLROnPlateau. لا توجد صور بيانات أو أوزان نموذج مضمنة في المستودع، لذلك لا يمكن الإبلاغ عن أداء أو تشغيل تدريب كامل من هذه النسخة.
+تمت مراجعة `skincancer.ipynb` وإصلاح مسارات التشغيل، تقسيم البيانات، قابلية إعادة الإنتاج، المقاييس، والتحقق من المدخلات. النموذج يدعم MobileNetV2 للتنفيذ الخفيف وEfficientNetB0 لخيار أقوى في الدقة، مع preprocessing الصحيح لكل backbone، AdamW، AUC، class weighting، augmentation، أفضل checkpoint، early stopping، وReduceLROnPlateau. لا توجد صور بيانات أو أوزان نموذج مضمنة في المستودع، لذلك لا يمكن الإبلاغ عن أداء أو تشغيل تدريب كامل من هذه النسخة.
 
 ## البيانات المتوقعة
 
@@ -25,6 +25,7 @@ test/
 
 ```bash
 export SKINCANCER_DATA_ROOT=/path/to/dataset
+export SKINCANCER_BACKBONE=efficientnetb0  # أو mobilenetv2 للذاكرة الأقل
 ```
 
 والافتراض الافتراضي هو المجلد الحالي. يُوقف الـ notebook التنفيذ برسالة واضحة عند غياب المجلدات أو عدم تطابق الفئات. لا تُخزّن الصور أو النماذج الناتجة في Git؛ مسار النموذج الافتراضي هو `artifacts/skin_cancer_classifier.keras` ويمكن تغييره عبر `MODEL_PATH` (ويجب أن ينتهي بـ `.keras` أو `.h5`). بعد الحفظ، يعيد الـ notebook تحميل النموذج ويتحقق من شكل الإدخال/الإخراج.
@@ -36,7 +37,7 @@ export SKINCANCER_DATA_ROOT=/path/to/dataset
 3. شغّل خلايا `skincancer.ipynb` بالترتيب.
 4. للتحقق من صورة اختيارية بعد التدريب: `export PREDICT_IMAGE=/path/to/image.jpg`.
 
-الـ notebook يطبع **accuracy وloss وclassification report وconfusion matrix وROC-AUC عند توفر الفئتين** على مجموعة الاختبار، ويستخدم نفس MobileNetV2 preprocessing في التدريب والاستدلال الفردي. لا تعتبر هذه المقاييس صالحة سريريًا دون بيانات مستقلة وموسومة جيدًا وتصميم تقييم على مستوى المريض.
+الـ notebook يطبع **accuracy وloss وclassification report وconfusion matrix وROC-AUC عند توفر الفئتين** على مجموعة الاختبار، ويستخدم preprocessing مطابقًا للـ backbone المختار في التدريب والاستدلال الفردي. لا تعتبر هذه المقاييس صالحة سريريًا دون بيانات مستقلة وموسومة جيدًا وتصميم تقييم على مستوى المريض.
 
 ## التحقق الساكن
 

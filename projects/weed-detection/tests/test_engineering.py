@@ -53,7 +53,7 @@ def test_coco_conversion_and_grouped_split(tmp_path: Path) -> None:
 
 def test_training_config_uses_the_same_run_name_as_evaluation(tmp_path: Path) -> None:
     config = training_config(tmp_path / "artifacts", tmp_path / "dataset.yaml", seed=11)
-    assert config["name"] == "weed_detection_optimized"
+    assert config["name"] == "yolo11m_weed_detection_optimized"
     assert config["imgsz"] == 832
     assert config["optimizer"] == "AdamW"
     assert config["seed"] == 11

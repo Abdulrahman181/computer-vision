@@ -34,7 +34,7 @@ $WEED_DATA_ROOT/
 
 ## High-performance training profile
 
-When `WEED_RUN_TRAINING=1`, the notebook uses a stronger transfer-learning recipe: `yolov8m.pt`, 832px inputs, automatic batch sizing, AdamW, cosine learning-rate decay, warmup, late mosaic shutdown, moderate mixup, color/geometric augmentation, AMP, patience-based checkpoint selection, and persistent plots. The recipe is deliberately exposed through environment variables so it can be tuned against the actual validation distribution instead of hard-coding a claim of “100%”.
+When `WEED_RUN_TRAINING=1`, the notebook uses a stronger transfer-learning recipe: `yolo11m.pt`, 832px inputs, automatic batch sizing, AdamW, cosine learning-rate decay, warmup, late mosaic shutdown, moderate mixup, color/geometric augmentation, AMP, patience-based checkpoint selection, and persistent plots. The recipe is deliberately exposed through environment variables so it can be tuned against the actual validation distribution instead of hard-coding a claim of “100%”.
 
 For a real run:
 
