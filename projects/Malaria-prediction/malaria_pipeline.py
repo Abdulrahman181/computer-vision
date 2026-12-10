@@ -240,7 +240,12 @@ def build_model(
     backbone: str = "mobilenetv2",
     pretrained: bool = True,
 ) -> Any:
-    """Build a binary transfer-learning model with a regularized classification head."""
+    """Build a binary transfer-learning model with a regularized classification head.
+
+    MobileNetV2 is the efficient default. EfficientNetV2B0 is available for a
+    stronger accuracy-oriented baseline, and ResNet50 provides a standard
+    medical-imaging comparison model.
+    """
 
     try:
         import tensorflow as tf
@@ -252,10 +257,19 @@ def build_model(
     height, width = _validate_image_size(image_size)
     if min(height, width) < 96:
         raise ValueError("Transfer-learning image_size must be at least 96x96")
-    if backbone.lower() != "mobilenetv2":
-        raise ValueError("Unsupported backbone; currently supported: mobilenetv2")
+    backbone_key = backbone.lower().replace("-", "").replace("_", "")
+    builders = {
+        "mobilenetv2": (tf.keras.applications.MobileNetV2, "mobilenetv2"),
+        "efficientnetv2b0": (tf.keras.applications.EfficientNetV2B0, "efficientnetv2b0"),
+        "resnet50": (tf.keras.applications.ResNet50, "resnet50"),
+    }
+    if backbone_key not in builders:
+        raise ValueError(
+            "Unsupported backbone; choose one of: mobilenetv2, efficientnetv2b0, resnet50"
+        )
     weights = "imagenet" if pretrained else None
-    base = tf.keras.applications.MobileNetV2(
+    builder, model_name = builders[backbone_key]
+    base = builder(
         include_top=False,
         weights=weights,
         input_shape=(height, width, 3),
@@ -275,9 +289,9 @@ def build_model(
     pooled = tf.keras.layers.GlobalAveragePooling2D()(features)
     pooled = tf.keras.layers.Dropout(0.30)(pooled)
     outputs = tf.keras.layers.Dense(1, activation="sigmoid")(pooled)
-    model = tf.keras.Model(inputs, outputs, name="malaria_mobilenetv2")
+    model = tf.keras.Model(inputs, outputs, name=f"malaria_{model_name}")
     model.compile(
-        optimizer="adam",
+        optimizer=tf.keras.optimizers.AdamW(learning_rate=3e-4, weight_decay=1e-5),
         loss="binary_crossentropy",
         metrics=[
             tf.keras.metrics.BinaryAccuracy(name="accuracy"),
@@ -295,6 +309,7 @@ def create_generators(
     batch_size: int = 32,
     validation_fraction: float = 0.2,
     seed: int = 42,
+    backbone: str = "mobilenetv2",
 ) -> tuple[Any, Any, Any]:
     """Create train/validation generators from training data and a test generator.
 
@@ -315,9 +330,18 @@ def create_generators(
             "TensorFlow is required for image generators; install requirements.txt first."
         ) from exc
 
-    preprocess = "mobilenetv2"
-    if preprocess == "mobilenetv2":
+    backbone_key = backbone.lower().replace("-", "").replace("_", "")
+    if backbone_key == "mobilenetv2":
         from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
+    elif backbone_key == "resnet50":
+        from tensorflow.keras.applications.resnet50 import preprocess_input
+    elif backbone_key == "efficientnetv2b0":
+        # EfficientNetV2 includes its rescaling layer in the Keras application.
+        preprocess_input = lambda image: image
+    else:
+        raise ValueError(
+            "Unsupported backbone; choose one of: mobilenetv2, efficientnetv2b0, resnet50"
+        )
     augmentation = ImageDataGenerator(
         preprocessing_function=preprocess_input,
         shear_range=0.2,
@@ -452,6 +476,7 @@ def run_experiment(
         batch_size=batch_size,
         validation_fraction=validation_fraction,
         seed=seed,
+        backbone=backbone,
     )
     model = build_model(image_size, backbone=backbone, pretrained=pretrained)
     try:
@@ -485,7 +510,17 @@ def run_experiment(
         class_weight=class_weight,
     )
     if fine_tune_epochs:
-        base = model.get_layer("mobilenetv2_1.00_224")
+        base = next(
+            (
+                layer
+                for layer in model.layers
+                if layer.name.startswith(("mobilenetv2", "efficientnetv2-b0", "resnet50"))
+                and hasattr(layer, "layers")
+            ),
+            None,
+        )
+        if base is None:
+            raise RuntimeError("Could not locate the transfer-learning backbone for fine-tuning")
         base.trainable = True
         for layer in base.layers[:-30]:
             layer.trainable = False
@@ -545,6 +580,12 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--validation-fraction", type=float, default=0.2)
     parser.add_argument("--image-size", type=int, default=224)
     parser.add_argument("--fine-tune-epochs", type=int, default=5)
+    parser.add_argument(
+        "--backbone",
+        choices=("mobilenetv2", "efficientnetv2b0", "resnet50"),
+        default="mobilenetv2",
+        help="Transfer-learning backbone; EfficientNetV2B0 is the stronger default for accuracy runs.",
+    )
     parser.add_argument("--no-pretrained", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -563,6 +604,7 @@ def main() -> int:
             validation_fraction=args.validation_fraction,
             image_size=(args.image_size, args.image_size),
             seed=args.seed,
+            backbone=args.backbone,
             pretrained=not args.no_pretrained,
             fine_tune_epochs=args.fine_tune_epochs,
         )

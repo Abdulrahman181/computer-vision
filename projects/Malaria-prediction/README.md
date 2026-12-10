@@ -1,6 +1,6 @@
 # Malaria cell image classification
 
-This repository contains a reproducible TensorFlow/Keras binary malaria-cell classifier. The default pipeline uses MobileNetV2 transfer learning, domain-safe image augmentation, class weighting, checkpointing, and an optional low-learning-rate fine-tuning stage. **The image dataset and trained artifacts are not included**, so this repository cannot produce or claim model metrics by itself.
+This repository contains a reproducible TensorFlow/Keras binary malaria-cell classifier. The default pipeline uses MobileNetV2 transfer learning for efficient execution, with EfficientNetV2B0 available for a stronger accuracy-oriented run and ResNet50 available as a standard comparison baseline. All options use domain-safe augmentation, class weighting, AdamW, checkpointing, and optional low-learning-rate fine-tuning. **The image dataset and trained artifacts are not included**, so this repository cannot produce or claim model metrics by itself.
 
 ## Setup
 
@@ -44,12 +44,15 @@ python malaria_pipeline.py \
   --epochs 10 \
   --batch-size 32 \
   --image-size 224 \
+  --backbone efficientnetv2b0 \
   --fine-tune-epochs 5 \
   --seed 42 \
   --output results.json
 ```
 
 The pipeline creates a fixed-seed validation subset from `training_set`. Augmentation, class weighting, checkpoint selection, and early stopping use only that validation subset; `testing_set` is held out until the final evaluation. The test generator is not shuffled, and the reported threshold metrics include accuracy, precision, recall, specificity, F1, and confusion counts. A metric is reported as `null` when its denominator is undefined rather than being invented. Use `--no-pretrained` only when offline execution or a controlled ablation requires it.
+
+Use `--backbone mobilenetv2` for lower memory and faster experiments. Use `--backbone efficientnetv2b0` when accuracy is the priority and the available GPU can support it. Use `--backbone resnet50` for comparison with a conventional residual-network baseline.
 
 `malaria-pred.ipynb` is a thin, cleaned notebook wrapper around the same pipeline. Set `MALARIA_DATA_DIR` before running it. It has no saved outputs and will stop clearly when data or TensorFlow is unavailable.
 
