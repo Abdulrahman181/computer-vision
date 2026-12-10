@@ -11,7 +11,6 @@ import pandas as pd
 import streamlit as st
 import tensorflow as tf
 from PIL import Image
-
 from segmentation_utils import (
     class_coverage,
     prediction_to_probabilities,
@@ -142,7 +141,7 @@ def main() -> None:
     model_path = os.environ.get("CITYSCAPES_MODEL", "cityscapes_unet_model.keras")
     try:
         active_model = load_model(model_path)
-    except Exception as exc:  # Streamlit boundary: backend errors vary by TensorFlow version.
+    except (OSError, TypeError, ValueError, RuntimeError, ImportError) as exc:
         st.error(f"Unable to load or validate the model artifact: {exc}")
         st.stop()
     st.sidebar.success("System Ready")

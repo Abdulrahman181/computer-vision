@@ -337,7 +337,8 @@ def create_generators(
         from tensorflow.keras.applications.resnet50 import preprocess_input
     elif backbone_key == "efficientnetv2b0":
         # EfficientNetV2 includes its rescaling layer in the Keras application.
-        preprocess_input = lambda image: image
+        def preprocess_input(image):
+            return image
     else:
         raise ValueError(
             "Unsupported backbone; choose one of: mobilenetv2, efficientnetv2b0, resnet50"
@@ -349,7 +350,9 @@ def create_generators(
         horizontal_flip=True,
         validation_split=validation_fraction,
     )
-    evaluation = ImageDataGenerator(preprocessing_function=preprocess_input, validation_split=validation_fraction)
+    evaluation = ImageDataGenerator(
+        preprocessing_function=preprocess_input, validation_split=validation_fraction
+    )
     common = {
         "target_size": image_size,
         "batch_size": batch_size,
@@ -449,6 +452,33 @@ def classification_metrics(
     }
 
 
+def select_classification_threshold(
+    y_true: Iterable[float], y_probability: Iterable[float], *, objective: str = "f1"
+) -> float:
+    """Select a decision threshold on validation predictions only."""
+
+    if objective not in {"f1", "balanced_accuracy"}:
+        raise ValueError("objective must be 'f1' or 'balanced_accuracy'")
+    import numpy as np
+
+    best_threshold, best_score = 0.5, float("-inf")
+    for threshold in np.linspace(0.05, 0.95, 181):
+        metrics = classification_metrics(y_true, y_probability, float(threshold))
+        if objective == "f1":
+            score = metrics["f1"]
+        else:
+            recall, specificity = metrics["recall"], metrics["specificity"]
+            score = None if recall is None or specificity is None else (recall + specificity) / 2
+        if score is not None and (
+            score > best_score
+            or (score == best_score and abs(threshold - 0.5) < abs(best_threshold - 0.5))
+        ):
+            best_threshold, best_score = float(threshold), float(score)
+    if best_score == float("-inf"):
+        raise ValueError("Could not select a threshold from validation predictions")
+    return best_threshold
+
+
 def run_experiment(
     data_dir: str | Path,
     *,
@@ -525,7 +555,7 @@ def run_experiment(
         for layer in base.layers[:-30]:
             layer.trainable = False
         model.compile(
-            optimizer=tf.keras.optimizers.Adam(learning_rate=1e-5),
+            optimizer=tf.keras.optimizers.AdamW(learning_rate=1e-5, weight_decay=1e-6),
             loss="binary_crossentropy",
             metrics=[
                 tf.keras.metrics.BinaryAccuracy(name="accuracy"),
@@ -553,15 +583,21 @@ def run_experiment(
             class_weight=class_weight,
         )
     test_results = model.evaluate(test, verbose=0, return_dict=True)
+    validation.reset()
+    validation_probabilities = model.predict(validation, verbose=0).reshape(-1)
+    decision_threshold = select_classification_threshold(
+        validation.classes, validation_probabilities, objective="f1"
+    )
     test.reset()
     probabilities = model.predict(test, verbose=0).reshape(-1)
-    metrics = classification_metrics(test.classes, probabilities)
+    metrics = classification_metrics(test.classes, probabilities, threshold=decision_threshold)
     return {
         "seed": seed,
         "image_size": list(image_size),
         "class_indices": test.class_indices,
         "samples": {"train": train.samples, "validation": validation.samples, "test": test.samples},
         "test_loss": float(test_results["loss"]),
+        "decision_threshold": decision_threshold,
         "test_metrics": {key: float(value) for key, value in test_results.items() if key != "loss"},
         "threshold_metrics": metrics,
         "history": {
@@ -584,7 +620,10 @@ def _parse_args() -> argparse.Namespace:
         "--backbone",
         choices=("mobilenetv2", "efficientnetv2b0", "resnet50"),
         default="mobilenetv2",
-        help="Transfer-learning backbone; EfficientNetV2B0 is the stronger default for accuracy runs.",
+        help=(
+            "Transfer-learning backbone; EfficientNetV2B0 is the stronger default "
+            "for accuracy runs."
+        ),
     )
     parser.add_argument("--no-pretrained", action="store_true")
     parser.add_argument("--seed", type=int, default=42)

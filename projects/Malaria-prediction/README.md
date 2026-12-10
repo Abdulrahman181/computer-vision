@@ -50,7 +50,7 @@ python malaria_pipeline.py \
   --output results.json
 ```
 
-The pipeline creates a fixed-seed validation subset from `training_set`. Augmentation, class weighting, checkpoint selection, and early stopping use only that validation subset; `testing_set` is held out until the final evaluation. The test generator is not shuffled, and the reported threshold metrics include accuracy, precision, recall, specificity, F1, and confusion counts. A metric is reported as `null` when its denominator is undefined rather than being invented. Use `--no-pretrained` only when offline execution or a controlled ablation requires it.
+The pipeline creates a fixed-seed validation subset from `training_set`. Augmentation, class weighting, checkpoint selection, early stopping, and decision-threshold selection use only that validation subset; `testing_set` is held out until the final evaluation. The test generator is not shuffled, and the reported threshold metrics include accuracy, precision, recall, specificity, F1, and confusion counts. A metric is reported as `null` when its denominator is undefined rather than being invented. Use `--no-pretrained` only when offline execution or a controlled ablation requires it.
 
 Use `--backbone mobilenetv2` for lower memory and faster experiments. Use `--backbone efficientnetv2b0` when accuracy is the priority and the available GPU can support it. Use `--backbone resnet50` for comparison with a conventional residual-network baseline.
 

@@ -13,7 +13,9 @@ import numpy as np
 def validate_model_output_shape(output_shape: object, num_classes: int) -> tuple[object, ...]:
     """Validate a single segmentation output shape and return it as a tuple."""
     if isinstance(output_shape, list):
-        raise ValueError("The model must expose one tensor output, not multiple outputs.")
+        raise ValueError(  # noqa: TRY004 - invalid model contract is a value error for callers
+            "The model must expose one tensor output, not multiple outputs."
+        )
     try:
         shape = tuple(output_shape)  # type: ignore[arg-type]
     except TypeError as exc:
@@ -36,7 +38,9 @@ def validate_model_output_shape(output_shape: object, num_classes: int) -> tuple
 def validate_model_input_shape(input_shape: object) -> tuple[object, ...]:
     """Require a single image input with three channels."""
     if isinstance(input_shape, list):
-        raise ValueError("The model must expose one image input, not multiple inputs.")
+        raise ValueError(  # noqa: TRY004 - invalid model contract is a value error for callers
+            "The model must expose one image input, not multiple inputs."
+        )
     try:
         shape = tuple(input_shape)  # type: ignore[arg-type]
     except TypeError as exc:
@@ -70,9 +74,10 @@ def validate_class_mask(pred_mask: object, num_classes: int) -> np.ndarray:
     array = np.asarray(pred_mask)
     if array.size == 0:
         raise ValueError("Class mask must not be empty.")
-    if not np.issubdtype(array.dtype, np.integer):
-        if not np.all(np.isfinite(array)) or not np.all(array == np.floor(array)):
-            raise ValueError("Class mask values must be finite integers.")
+    if not np.issubdtype(array.dtype, np.integer) and (
+        not np.all(np.isfinite(array)) or not np.all(array == np.floor(array))
+    ):
+        raise ValueError("Class mask values must be finite integers.")
     array = array.astype(np.int32, copy=False)
     if np.any(array < 0) or np.any(array >= num_classes):
         raise ValueError(f"Class mask contains values outside [0, {num_classes - 1}].")
