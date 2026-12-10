@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from weed_detection import coco_to_yolo, split_dataset
+from weed_detection import coco_to_yolo, split_dataset, training_config
 
 REPO_ROOT = Path(__file__).parents[1]
 
@@ -49,3 +49,36 @@ def test_coco_conversion_and_grouped_split(tmp_path: Path) -> None:
     split = split_dataset(converted / "images", tmp_path / "dataset", validation_fraction=0.5, seed=42)
     assert split == {"train": 1, "val": 1}
     assert set((tmp_path / "dataset" / "images" / "train").iterdir()) | set((tmp_path / "dataset" / "images" / "val").iterdir())
+
+
+def test_training_config_uses_the_same_run_name_as_evaluation(tmp_path: Path) -> None:
+    config = training_config(tmp_path / "artifacts", tmp_path / "dataset.yaml", seed=11)
+    assert config["name"] == "yolo11m_weed_detection_optimized"
+    assert config["imgsz"] == 832
+    assert config["optimizer"] == "AdamW"
+    assert config["seed"] == 11
+
+
+def test_flattened_output_name_collision_is_rejected(tmp_path: Path) -> None:
+    train = tmp_path / "train"
+    (train / "one").mkdir(parents=True)
+    (train / "two").mkdir()
+    (train / "one" / "plant.jpg").write_bytes(b"one")
+    (train / "two" / "plant.jpg").write_bytes(b"two")
+    (train / "_annotations.coco.json").write_text(
+        json.dumps(
+            {
+                "categories": [{"id": 1, "name": "weed"}],
+                "images": [
+                    {"id": 1, "file_name": "one/plant.jpg", "width": 10, "height": 10},
+                    {"id": 2, "file_name": "two/plant.jpg", "width": 10, "height": 10},
+                ],
+                "annotations": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    import pytest
+
+    with pytest.raises(ValueError, match="collide"):
+        coco_to_yolo(train / "_annotations.coco.json", train, tmp_path / "converted")

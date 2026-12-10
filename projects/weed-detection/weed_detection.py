@@ -35,6 +35,55 @@ def set_seed(seed: int) -> None:
     random.seed(seed)
 
 
+def training_config(output_dir: Path, dataset_yaml: Path, *, seed: int = 42) -> dict[str, Any]:
+    """Build a reproducible, high-quality Ultralytics training configuration.
+
+    The recipe uses medium transfer-learning weights, higher input resolution,
+    AdamW/cosine scheduling, warmup, late mosaic shutdown, and AMP. Environment
+    variables keep the recipe tunable for the actual dataset and GPU memory.
+    """
+
+    def positive_int(name: str, default: int) -> int:
+        value = int(os.environ.get(name, str(default)))
+        if value <= 0:
+            raise ValueError(f"{name} must be positive")
+        return value
+
+    return {
+        "data": str(dataset_yaml.expanduser().resolve()),
+        "model": os.environ.get("WEED_MODEL_WEIGHTS", "yolo11m.pt"),
+        "epochs": positive_int("WEED_EPOCHS", 250),
+        "imgsz": positive_int("WEED_IMAGE_SIZE", 832),
+        "batch": int(os.environ.get("WEED_BATCH_SIZE", "-1")),
+        "name": os.environ.get("WEED_RUN_NAME", "yolo11m_weed_detection_optimized"),
+        "project": str(output_dir.expanduser().resolve() / "runs"),
+        "seed": seed,
+        "deterministic": True,
+        "optimizer": os.environ.get("WEED_OPTIMIZER", "AdamW"),
+        "lr0": float(os.environ.get("WEED_LR0", "0.001")),
+        "lrf": float(os.environ.get("WEED_LRF", "0.01")),
+        "weight_decay": float(os.environ.get("WEED_WEIGHT_DECAY", "0.0005")),
+        "warmup_epochs": float(os.environ.get("WEED_WARMUP_EPOCHS", "3.0")),
+        "cos_lr": True,
+        "patience": positive_int("WEED_PATIENCE", 50),
+        "close_mosaic": positive_int("WEED_CLOSE_MOSAIC", 15),
+        "mosaic": float(os.environ.get("WEED_MOSAIC", "1.0")),
+        "mixup": float(os.environ.get("WEED_MIXUP", "0.10")),
+        "hsv_h": 0.015,
+        "hsv_s": 0.70,
+        "hsv_v": 0.40,
+        "degrees": 5.0,
+        "translate": 0.10,
+        "scale": 0.50,
+        "fliplr": 0.50,
+        "amp": True,
+        "cache": os.environ.get("WEED_CACHE", "disk"),
+        "workers": positive_int("WEED_WORKERS", 4),
+        "exist_ok": True,
+        "plots": True,
+    }
+
+
 def _safe_source(root: Path, relative_name: str) -> Path:
     """Resolve a COCO file name while rejecting path traversal."""
     candidate = (root / relative_name).resolve()
@@ -136,10 +185,18 @@ def coco_to_yolo(annotation_path: Path, images_dir: Path, output_dir: Path) -> d
         )
 
     copied_images = 0
+    output_names: dict[str, str] = {}
     for image_id, image in sorted(image_by_id.items(), key=lambda pair: str(pair[1]["file_name"])):
         source = _safe_source(images_dir, image["file_name"])
         if not source.is_file() or source.suffix.lower() not in IMAGE_SUFFIXES:
             raise FileNotFoundError(f"COCO image is missing or unsupported: {source}")
+        previous = output_names.get(source.name)
+        if previous is not None and previous != image["file_name"]:
+            raise ValueError(
+                "COCO file names collide after output flattening: "
+                f"{previous!r} and {image['file_name']!r} both map to {source.name!r}"
+            )
+        output_names[source.name] = image["file_name"]
         destination = image_output / source.name
         shutil.copy2(source, destination)
         (label_output / f"{source.stem}.txt").write_text(

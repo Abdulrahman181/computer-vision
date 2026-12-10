@@ -11,6 +11,7 @@ from malaria_pipeline import (
     find_cross_split_duplicates,
     find_within_split_label_conflicts,
     resolve_dataset_dir,
+    select_classification_threshold,
     validate_dataset_integrity,
 )
 from validate_repository import validate_notebook
@@ -82,6 +83,13 @@ def test_classification_metrics_are_computed_without_fabricated_values() -> None
     assert metrics["recall"] == pytest.approx(0.5)
     assert metrics["specificity"] == pytest.approx(0.5)
     assert metrics["f1"] == pytest.approx(0.5)
+
+
+def test_threshold_is_selected_from_validation_probabilities() -> None:
+    threshold = select_classification_threshold(
+        [0, 0, 1, 1], [0.20, 0.40, 0.45, 0.60]
+    )
+    assert threshold == pytest.approx(0.45, abs=0.01)
 
 
 @pytest.mark.parametrize(

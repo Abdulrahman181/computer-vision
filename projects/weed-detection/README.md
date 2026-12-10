@@ -32,6 +32,21 @@ $WEED_DATA_ROOT/
 4. The seed is explicit (`WEED_SEED`, default `42`). Training is opt-in via `WEED_RUN_TRAINING=1`; the default notebook run only prepares data and reports what is missing.
 5. Validation uses the validation split only. An independent test report is not claimed because this repository does not provide test labels.
 
+## High-performance training profile
+
+When `WEED_RUN_TRAINING=1`, the notebook uses a stronger transfer-learning recipe: `yolo11m.pt`, 832px inputs, automatic batch sizing, AdamW, cosine learning-rate decay, warmup, late mosaic shutdown, moderate mixup, color/geometric augmentation, AMP, patience-based checkpoint selection, and persistent plots. The recipe is deliberately exposed through environment variables so it can be tuned against the actual validation distribution instead of hard-coding a claim of “100%”.
+
+For a real run:
+
+```bash
+WEED_DATA_ROOT=/absolute/path/to/weed-detection \
+WEED_ARTIFACT_ROOT=/absolute/path/to/weed-detection-artifacts \
+WEED_RUN_TRAINING=1 \
+jupyter notebook weed-detection.ipynb
+```
+
+Tune with `WEED_MODEL_WEIGHTS`, `WEED_IMAGE_SIZE`, `WEED_EPOCHS`, `WEED_BATCH_SIZE`, `WEED_LR0`, `WEED_MIXUP`, `WEED_CACHE`, and `WEED_WORKERS`. Final claims must come from an untouched labelled test split; validation mAP alone is not a generalization guarantee.
+
 ## Validation
 
 Run lightweight checks without data or GPU:

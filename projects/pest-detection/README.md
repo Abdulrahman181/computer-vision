@@ -55,6 +55,21 @@ PEST_DATASET_ROOT=/path/to/dataset PEST_RUN_TRAINING=1 jupyter lab pest-detectio
 
 The notebook uses an explicit seed and deterministic data preparation. It does not install packages inside a notebook cell. Evaluation and plots require a real trained model or real results CSV; missing artifacts are reported instead of producing stale or invented metrics. Do not treat validation metrics as an unbiased test score: the current workflow has no separate held-out test set.
 
+### High-performance training profile
+
+The default training profile now uses `yolo11m.pt` transfer learning, 832px inputs, automatic batch sizing, AdamW, cosine learning-rate decay, warmup, late mosaic shutdown, moderate mixup, HSV/geometric augmentation, AMP, checkpoint patience, and plotted training history. It is designed as a strong starting point rather than a fabricated guarantee: the best profile must still be selected against a real, untouched test set.
+
+The profile is fully configurable without editing the notebook. Useful overrides include `PEST_BASE_MODEL`, `PEST_IMAGE_SIZE`, `PEST_EPOCHS`, `PEST_BATCH`, `PEST_LR0`, `PEST_MIXUP`, `PEST_CACHE`, and `PEST_WORKERS`. For a real run, start with:
+
+```bash
+PEST_DATASET_ROOT=/path/to/dataset \
+PEST_OUTPUT_DIR=/path/to/artifacts \
+PEST_RUN_TRAINING=1 \
+jupyter lab pest-detection.ipynb
+```
+
+Do not optimize against the validation split repeatedly and call it a test score. Add a separate labelled test split, retain the best checkpoint from validation, and report mAP50, mAP50-95, precision, recall, per-class metrics, and confidence intervals from that untouched split.
+
 ## Validation
 
 ```bash

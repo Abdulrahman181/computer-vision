@@ -13,7 +13,9 @@ import numpy as np
 def validate_model_output_shape(output_shape: object, num_classes: int) -> tuple[object, ...]:
     """Validate a single segmentation output shape and return it as a tuple."""
     if isinstance(output_shape, list):
-        raise ValueError("The model must expose one tensor output, not multiple outputs.")
+        raise ValueError(  # noqa: TRY004 - invalid model contract is a value error for callers
+            "The model must expose one tensor output, not multiple outputs."
+        )
     try:
         shape = tuple(output_shape)  # type: ignore[arg-type]
     except TypeError as exc:
@@ -36,7 +38,9 @@ def validate_model_output_shape(output_shape: object, num_classes: int) -> tuple
 def validate_model_input_shape(input_shape: object) -> tuple[object, ...]:
     """Require a single image input with three channels."""
     if isinstance(input_shape, list):
-        raise ValueError("The model must expose one image input, not multiple inputs.")
+        raise ValueError(  # noqa: TRY004 - invalid model contract is a value error for callers
+            "The model must expose one image input, not multiple inputs."
+        )
     try:
         shape = tuple(input_shape)  # type: ignore[arg-type]
     except TypeError as exc:
@@ -70,9 +74,10 @@ def validate_class_mask(pred_mask: object, num_classes: int) -> np.ndarray:
     array = np.asarray(pred_mask)
     if array.size == 0:
         raise ValueError("Class mask must not be empty.")
-    if not np.issubdtype(array.dtype, np.integer):
-        if not np.all(np.isfinite(array)) or not np.all(array == np.floor(array)):
-            raise ValueError("Class mask values must be finite integers.")
+    if not np.issubdtype(array.dtype, np.integer) and (
+        not np.all(np.isfinite(array)) or not np.all(array == np.floor(array))
+    ):
+        raise ValueError("Class mask values must be finite integers.")
     array = array.astype(np.int32, copy=False)
     if np.any(array < 0) or np.any(array >= num_classes):
         raise ValueError(f"Class mask contains values outside [0, {num_classes - 1}].")
@@ -88,4 +93,38 @@ def class_coverage(pred_mask: object, class_names: Sequence[str]) -> dict[str, f
         class_names[class_id]: round(float(count / total * 100.0), 2)
         for class_id, count in enumerate(counts)
         if count
+    }
+
+
+def segmentation_metrics(
+    truth_mask: object, predicted_mask: object, num_classes: int
+) -> dict[str, object]:
+    """Compute leakage-free pixel metrics from integer masks only.
+
+    The function reports metrics over classes present in either mask and keeps
+    the confusion matrix so rare-class failures cannot be hidden by pixel
+    accuracy. Inputs are validated before any arithmetic is performed.
+    """
+
+    truth = validate_class_mask(truth_mask, num_classes).reshape(-1)
+    predicted = validate_class_mask(predicted_mask, num_classes).reshape(-1)
+    if truth.size != predicted.size:
+        raise ValueError("truth_mask and predicted_mask must contain the same number of pixels")
+    confusion = np.bincount(
+        truth * num_classes + predicted,
+        minlength=num_classes * num_classes,
+    ).reshape(num_classes, num_classes)
+    true_positive = np.diag(confusion).astype(np.float64)
+    union = confusion.sum(axis=1) + confusion.sum(axis=0) - true_positive
+    denominator = confusion.sum(axis=1) + confusion.sum(axis=0)
+    present = union > 0
+    iou = np.divide(true_positive, union, out=np.zeros(num_classes), where=present)
+    dice = np.divide(true_positive * 2.0, denominator, out=np.zeros(num_classes), where=denominator > 0)
+    return {
+        "pixel_accuracy": float(true_positive.sum() / truth.size),
+        "mean_iou": float(iou[present].mean()) if np.any(present) else 0.0,
+        "mean_dice": float(dice[denominator > 0].mean()) if np.any(denominator > 0) else 0.0,
+        "per_class_iou": iou.tolist(),
+        "per_class_dice": dice.tolist(),
+        "confusion_matrix": confusion,
     }

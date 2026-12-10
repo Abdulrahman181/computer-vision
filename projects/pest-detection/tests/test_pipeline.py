@@ -8,6 +8,7 @@ from pest_detection_pipeline import (
     convert_coco_to_yolo,
     load_coco,
     split_dataset,
+    training_config,
     validate_dataset_inputs,
 )
 
@@ -59,6 +60,26 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(DataUnavailableError, "Unsafe image file_name"):
                 validate_dataset_inputs(coco_path, image_dir)
 
+    def test_non_finite_bbox_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            coco_path, image_dir = self.make_dataset(Path(directory))
+            payload = json.loads(coco_path.read_text(encoding="utf-8"))
+            payload["annotations"][0]["bbox"][0] = float("nan")
+            coco_path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(DataUnavailableError, "non-finite"):
+                validate_dataset_inputs(coco_path, image_dir)
+
+    def test_label_stem_collision_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            coco_path, image_dir = self.make_dataset(root)
+            (image_dir / "a.png").write_bytes(b"image-a-png")
+            payload = json.loads(coco_path.read_text(encoding="utf-8"))
+            payload["images"].append({"id": 3, "file_name": "a.png", "width": 100, "height": 80})
+            coco_path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(DataUnavailableError, "collide"):
+                convert_coco_to_yolo(coco_path, image_dir, root / "yolo")
+
     def test_split_is_reproducible_and_non_leaky_for_exact_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -78,6 +99,15 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(train_first, sorted(p.name for p in (output / "images" / "train").iterdir()))
             self.assertEqual(val_first, sorted(p.name for p in (output / "images" / "val").iterdir()))
             self.assertEqual(set(train_first) & set(val_first), set())
+
+    def test_training_config_is_strong_and_reproducible(self) -> None:
+        config = training_config("runs", "dataset.yaml", seed=7)
+        self.assertEqual(config["model"], "yolo11m.pt")
+        self.assertEqual(config["imgsz"], 832)
+        self.assertEqual(config["optimizer"], "AdamW")
+        self.assertTrue(config["cos_lr"])
+        self.assertTrue(config["amp"])
+        self.assertEqual(config["seed"], 7)
 
 
 if __name__ == "__main__":

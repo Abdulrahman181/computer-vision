@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import random
 import shutil
@@ -89,7 +90,7 @@ def validate_dataset_inputs(coco_json: Path | str, image_dir: Path | str) -> dic
             raise DataUnavailableError("Every COCO image must contain id, file_name, numeric width, and height")
         if image_id in image_ids:
             raise DataUnavailableError(f"Duplicate COCO image id: {image_id}")
-        if width <= 0 or height <= 0:
+        if not math.isfinite(float(width)) or not math.isfinite(float(height)) or width <= 0 or height <= 0:
             raise DataUnavailableError(f"Image {name!r} has non-positive dimensions")
         relative = _safe_relative_name(name)
         if relative in image_names:
@@ -117,6 +118,8 @@ def validate_dataset_inputs(coco_json: Path | str, image_dir: Path | str) -> dic
         bbox = annotation.get("bbox")
         if not isinstance(bbox, list) or len(bbox) != 4 or not all(isinstance(value, (int, float)) for value in bbox):
             raise DataUnavailableError("Every annotation bbox must contain four numeric values")
+        if not all(math.isfinite(float(value)) for value in bbox):
+            raise DataUnavailableError(f"Annotation bbox contains a non-finite value: {bbox!r}")
         if bbox[2] <= 0 or bbox[3] <= 0:
             raise DataUnavailableError(f"Annotation has non-positive bbox: {bbox!r}")
         width, height = image_dimensions[annotation["image_id"]]
@@ -168,6 +171,17 @@ def convert_coco_to_yolo(
 
     category_index = {category["id"]: index for index, category in enumerate(payload["categories"])}
     image_by_id = {image["id"]: image for image in payload["images"]}
+    label_names: dict[Path, str] = {}
+    for image in payload["images"]:
+        relative = _safe_relative_name(image["file_name"])
+        label_name = relative.with_suffix(".txt")
+        previous = label_names.get(label_name)
+        if previous is not None and previous != image["file_name"]:
+            raise DataUnavailableError(
+                "COCO file names collide after label conversion: "
+                f"{previous!r} and {image['file_name']!r} both map to {label_name!s}"
+            )
+        label_names[label_name] = image["file_name"]
     annotations: dict[Any, list[dict[str, Any]]] = defaultdict(list)
     for annotation in payload["annotations"]:
         annotations[annotation["image_id"]].append(annotation)
@@ -298,3 +312,52 @@ def training_seed(seed: int) -> None:
 
     os.environ["PYTHONHASHSEED"] = str(seed)
     random.seed(seed)
+
+
+def training_config(output_dir: Path | str, dataset_yaml: Path | str, *, seed: int = 42) -> dict[str, Any]:
+    """Return a strong, reproducible Ultralytics recipe for a real training run.
+
+    Defaults favor transfer learning and generalization over a quick demo. Every
+    expensive/data-dependent choice remains overridable through environment
+    variables so the same pipeline can be tuned against a real validation set.
+    """
+
+    def positive_int(name: str, default: int) -> int:
+        value = int(os.environ.get(name, str(default)))
+        if value <= 0:
+            raise ValueError(f"{name} must be positive")
+        return value
+
+    return {
+        "data": str(Path(dataset_yaml).expanduser().resolve()),
+        "model": os.environ.get("PEST_BASE_MODEL", "yolo11m.pt"),
+        "epochs": positive_int("PEST_EPOCHS", 250),
+        "imgsz": positive_int("PEST_IMAGE_SIZE", 832),
+        "batch": int(os.environ.get("PEST_BATCH", "-1")),
+        "seed": seed,
+        "deterministic": True,
+        "optimizer": os.environ.get("PEST_OPTIMIZER", "AdamW"),
+        "lr0": float(os.environ.get("PEST_LR0", "0.001")),
+        "lrf": float(os.environ.get("PEST_LRF", "0.01")),
+        "weight_decay": float(os.environ.get("PEST_WEIGHT_DECAY", "0.0005")),
+        "warmup_epochs": float(os.environ.get("PEST_WARMUP_EPOCHS", "3.0")),
+        "cos_lr": True,
+        "patience": positive_int("PEST_PATIENCE", 50),
+        "close_mosaic": positive_int("PEST_CLOSE_MOSAIC", 15),
+        "mosaic": float(os.environ.get("PEST_MOSAIC", "1.0")),
+        "mixup": float(os.environ.get("PEST_MIXUP", "0.10")),
+        "hsv_h": 0.015,
+        "hsv_s": 0.70,
+        "hsv_v": 0.40,
+        "degrees": 5.0,
+        "translate": 0.10,
+        "scale": 0.50,
+        "fliplr": 0.50,
+        "amp": True,
+        "cache": os.environ.get("PEST_CACHE", "disk"),
+        "workers": positive_int("PEST_WORKERS", 4),
+        "project": str(Path(output_dir).expanduser().resolve() / "runs"),
+        "name": "yolo11m_pest_optimized",
+        "exist_ok": True,
+        "plots": True,
+    }

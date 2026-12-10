@@ -33,4 +33,5 @@ Run notebook cells from top to bottom. Generated models are written to `artifact
 - `validate_project.py` performs dependency-free notebook JSON/AST checks and runs Ruff checks when Ruff is installed.
 - Validation data is used during checkpoint selection; test data is loaded and evaluated only after training.
 - Test metrics include accuracy, weighted precision, weighted recall, weighted F1, and loss. They are computed only when the real dataset and ML dependencies are available.
+- Training computes class weights from the training split, selects the best validation checkpoint, and fine-tunes the last backbone layers with a low learning rate. Final reporting also includes macro-F1 and macro-recall so rare glyph classes are visible instead of being hidden by weighted averages.
 - Results depend on the dataset split, random seed, preprocessing, TensorFlow version, and hardware. This educational/research artifact is not a production system.

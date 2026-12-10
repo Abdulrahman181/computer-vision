@@ -2,10 +2,10 @@
 import unittest
 
 import numpy as np
-
 from segmentation_utils import (
     class_coverage,
     prediction_to_probabilities,
+    segmentation_metrics,
     validate_class_mask,
     validate_model_input_shape,
     validate_model_output_shape,
@@ -35,6 +35,20 @@ class SegmentationContractTests(unittest.TestCase):
         self.assertEqual(class_coverage(mask, ("background", "road")), {"background": 25.0, "road": 75.0})
         with self.assertRaises(ValueError):
             validate_class_mask(np.array([[0, 2]], dtype=np.int32), 2)
+
+    def test_segmentation_metrics_report_per_class_quality(self) -> None:
+        metrics = segmentation_metrics(
+            np.array([[0, 0, 1, 1]], dtype=np.int32),
+            np.array([[0, 1, 1, 1]], dtype=np.int32),
+            2,
+        )
+        self.assertEqual(metrics["pixel_accuracy"], 0.75)
+        self.assertAlmostEqual(metrics["mean_iou"], (1 / 2 + 2 / 3) / 2)
+        self.assertEqual(np.asarray(metrics["confusion_matrix"]).tolist(), [[1, 1], [0, 2]])
+
+    def test_segmentation_metrics_reject_shape_mismatch(self) -> None:
+        with self.assertRaises(ValueError):
+            segmentation_metrics([[0, 1]], [[0]], 2)
 
 
 if __name__ == "__main__":
