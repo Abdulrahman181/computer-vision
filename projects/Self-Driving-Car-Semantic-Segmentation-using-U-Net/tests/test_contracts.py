@@ -2,7 +2,6 @@
 import unittest
 
 import numpy as np
-
 from segmentation_utils import (
     class_coverage,
     prediction_to_probabilities,
